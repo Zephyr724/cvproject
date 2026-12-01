@@ -24,12 +24,14 @@ interface CoffeeShopModelProps {
   profile: ModelProfileContext;
   experiences: Experience[];
   projects: Project[];
+  focusClickObject: (event: ThreeEvent<MouseEvent>) => void;
 }
 
 export function CoffeeShopModel({
   profile,
   experiences,
   projects,
+  focusClickObject,
 }: CoffeeShopModelProps) {
   // `scene` is the root Object3D containing all meshes, lights, and groups from Blender.
   const { scene } = useGLTF("/models/coffee_shop-all.glb");
@@ -37,7 +39,10 @@ export function CoffeeShopModel({
   const [activeEmbeddedAction, setActiveEmbeddedAction] =
     useState<EmbeddedModelAction | null>(null);
 
-  const modelActions = useMemo(() => createModelActions(profile,projects), [profile]);
+  const modelActions = useMemo(
+    () => createModelActions(profile, projects),
+    [profile],
+  );
 
   const { handleDoorClick } = useEntranceDoor(scene);
   useModelPerfOverrides(scene);
@@ -59,6 +64,7 @@ export function CoffeeShopModel({
       return;
     }
 
+
     const wasDoorClick = handleDoorClick(event.object);
 
     if (wasDoorClick) {
@@ -70,10 +76,16 @@ export function CoffeeShopModel({
 
     if (!action) return;
 
+    if (action) {
+      // Move to the Blender focus point for the matched interactive object.
+      focusClickObject(event);
+    }
+
     // Stop the click from reaching parent objects or meshes behind this one.
     event.stopPropagation();
 
-    executeModelAction(action);
+    // Action execution is paused while the focus positions are being tuned.
+    // executeModelAction(action);
   };
 
   const executeModelAction = (action: ModelAction) => {

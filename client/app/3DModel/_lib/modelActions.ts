@@ -24,7 +24,7 @@ export function createModelActions(
   const profilePath = `/${encodeURIComponent(profile.slug)}`;
 
   const actions: Record<string, ModelAction> = {
-    menu_stand_01: {
+    menu_stand_01_root: {
       type: "embedded",
       title: "My Projects",
       url: `${profilePath}/projects?embed=1`,
