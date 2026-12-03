@@ -1,17 +1,24 @@
 "use client";
 
 import { ContactShadows, Environment, OrbitControls } from "@react-three/drei";
-import { Suspense, useRef, type ComponentRef, type RefObject } from "react";
+import {
+  Suspense,
+  useCallback,
+  useRef,
+  useState,
+  type ComponentRef,
+  type RefObject,
+} from "react";
 import { BlenderCamera } from "./BlenderCamera";
 import { CoffeeShopModel } from "./CoffeeShopModel";
 import { ModelLights } from "./ModelLights";
 import { DayBackground } from "./DayBackground";
 import { DayGround } from "./DayGround";
-import { ThreeEvent, useThree } from "@react-three/fiber";
+import { ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import type { ModelProfileContext } from "../_lib/modelActions";
 import type { Experience } from "@/app/admin/experience/types";
 import type { Project } from "@/app/projects/_components/types";
-import {Vector3, type Object3D } from "three";
+import { Vector3, type Object3D } from "three";
 
 export type ModelControlsRef = ComponentRef<typeof OrbitControls>;
 
@@ -22,17 +29,51 @@ interface ModelSceneProps {
   projects: Project[];
 }
 
+type Phase = "idle" | "moving" | "focused";
+
 export function ModelScene({
   controlsRef,
   profile,
   experiences,
   projects,
 }: ModelSceneProps) {
+  const MOVE_SPEED = 5;
+  const ARRIVAL_DISTANCE = 0.01;
+
   // `state.get` reads the latest canvas state when an interaction ends, avoiding
   // the need to re-render this component every time the camera moves.
   const getThreeState = useThree((state) => state.get);
 
   const { camera } = useThree();
+  const controls = controlsRef;
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [active, setActive] = useState(false);
+
+  const phaseRef = useRef<Phase>("idle");
+  const phaseAfterMoveRef = useRef<"idle" | "focused">("focused");
+  const cameraDestinationRef = useRef(new Vector3());
+  const lookAtDestinationRef = useRef(new Vector3());
+  const lookAtPointRef = useRef(new Vector3());
+
+  // Store both destinations. The frame callback moves the camera and its
+  // look-at point toward them; this function does not move either one yet.
+  const startCameraMove = useCallback(
+    (
+      cameraDestination: Vector3,
+      lookAtDestination: Vector3,
+      phaseAfterMove: "idle" | "focused",
+    ) => {
+      cameraDestinationRef.current = cameraDestination;
+      lookAtDestinationRef.current = lookAtDestination;
+      phaseAfterMoveRef.current = phaseAfterMove;
+      phaseRef.current = "moving";
+      setPhase("moving");
+
+      // Prevent pointer controls from changing the camera during the move.
+      if (controls.current) controls.current.enabled = false;
+    },
+    [],
+  );
 
   function focusClickObject(event: ThreeEvent<MouseEvent>) {
     let root: Object3D | null = event.object;
@@ -43,25 +84,71 @@ export function ModelScene({
     }
 
     if (root && controlsRef.current) {
-      // Look for a direct focus child placed and oriented in Blender.
-      const focus = root.children.find((child) =>
+      // The Blender focus marker supplies the point to look at and the side
+      // from which the camera should approach this interactive object.
+      const focusMarker = root.children.find((child) =>
         child.name.endsWith("_focus"),
       );
 
-      if (focus) {
-        // The focus position is the look-at point; its local +Z axis sets
-        // the camera's viewing side after conversion to world space.
-        const target = focus.getWorldPosition(new Vector3());
-        const front = focus.getWorldDirection(new Vector3());
+      if (focusMarker) {
+        // Keep the focus point unchanged. Clone it before moving 1.4 world
+        // units along the marker's forward direction to find the camera's
+        // destination; addScaledVector would otherwise mutate focusPoint.
+        const focusPoint = focusMarker.getWorldPosition(new Vector3());
+        const frontDirection = focusMarker.getWorldDirection(new Vector3());
+        const cameraDestination = focusPoint
+          .clone()
+          .addScaledVector(frontDirection, 1.4);
 
-        // Keep the camera 1.4 world units from the focus point.
-        camera.position.copy(target).addScaledVector(front, 1.4);
-        controlsRef.current.target.copy(target);
-        controlsRef.current.update();
-        return;
+        if (phaseRef.current === "idle") {
+          // Start the look-at animation from the point currently used by
+          // OrbitControls. The first click only begins the camera move.
+          lookAtPointRef.current.copy(controlsRef.current.target);
+          startCameraMove(cameraDestination, focusPoint, "focused");
+        }
       }
     }
   }
+
+  useFrame((_, delta) => {
+    if (phaseRef.current !== "moving") return;
+
+    const cameraDestination = cameraDestinationRef.current;
+    const lookAtDestination = lookAtDestinationRef.current;
+
+    // delta is the time since the previous frame, in seconds. alpha is the
+    // fraction of the remaining distance to cover in this frame, adjusted
+    // for elapsed time so the motion is less dependent on frame rate.
+    const alpha = 1 - Math.exp(-MOVE_SPEED * delta);
+    camera.position.lerp(cameraDestination, alpha);
+    lookAtPointRef.current.lerp(lookAtDestination, alpha);
+    // lookAt applies the intermediate point to the camera's orientation.
+    // Changing the vector in the ref alone does not turn the camera.
+    camera.lookAt(lookAtPointRef.current);
+
+    const cameraArrived =
+      camera.position.distanceTo(cameraDestination) < ARRIVAL_DISTANCE;
+    const lookAtArrived =
+      lookAtPointRef.current.distanceTo(lookAtDestination) < ARRIVAL_DISTANCE;
+    if (!cameraArrived || !lookAtArrived) return;
+
+    // Lerp approaches its destination without reaching it exactly. Once both
+    // distances are small enough, snap the stored values to their final points.
+    camera.position.copy(cameraDestination);
+    lookAtPointRef.current.copy(lookAtDestination);
+    camera.lookAt(lookAtPointRef.current);
+    controls.current!.target.copy(lookAtDestination);
+
+    phaseRef.current = phaseAfterMoveRef.current;
+    setPhase(phaseAfterMoveRef.current);
+
+    // Keep pointer controls disabled at the focused view. Enable them only
+    // after a move back to the idle view.
+    if (phaseAfterMoveRef.current === "idle") {
+      controls.current!.enabled = true;
+      controls.current!.update();
+    }
+  });
 
   return (
     <>
