@@ -19,12 +19,14 @@ import VendingMachineExperienceScreen from "./VendingMachineExperienceScreen";
 import type { Experience } from "@/app/admin/experience/types";
 import useOutsideWallPosterTexture from "../_hooks/useOutsideWallPosterTexture";
 import { Project } from "@/app/projects/_components/types";
+import { Phase } from "./ModelScene";
 
 interface CoffeeShopModelProps {
   profile: ModelProfileContext;
   experiences: Experience[];
   projects: Project[];
   focusClickObject: (event: ThreeEvent<MouseEvent>) => void;
+  phase: Phase;
 }
 
 export function CoffeeShopModel({
@@ -32,6 +34,7 @@ export function CoffeeShopModel({
   experiences,
   projects,
   focusClickObject,
+  phase,
 }: CoffeeShopModelProps) {
   // `scene` is the root Object3D containing all meshes, lights, and groups from Blender.
   const { scene } = useGLTF("/models/coffee_shop-all.glb");
@@ -64,7 +67,6 @@ export function CoffeeShopModel({
       return;
     }
 
-
     const wasDoorClick = handleDoorClick(event.object);
 
     if (wasDoorClick) {
@@ -85,7 +87,9 @@ export function CoffeeShopModel({
     event.stopPropagation();
 
     // Action execution is paused while the focus positions are being tuned.
-    // executeModelAction(action);
+    if (phase === "focused") {
+      executeModelAction(action);
+    }
   };
 
   const executeModelAction = (action: ModelAction) => {

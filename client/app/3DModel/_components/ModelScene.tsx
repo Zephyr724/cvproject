@@ -29,7 +29,7 @@ interface ModelSceneProps {
   projects: Project[];
 }
 
-type Phase = "idle" | "moving" | "focused";
+export type Phase = "idle" | "moving" | "focused";
 
 export function ModelScene({
   controlsRef,
@@ -122,8 +122,8 @@ export function ModelScene({
     const alpha = 1 - Math.exp(-MOVE_SPEED * delta);
     camera.position.lerp(cameraDestination, alpha);
     lookAtPointRef.current.lerp(lookAtDestination, alpha);
-    // lookAt applies the intermediate point to the camera's orientation.
-    // Changing the vector in the ref alone does not turn the camera.
+    // Only lookAt changes the camera's orientation. The ref above stores the
+    // intermediate point to look at; changing that vector alone does not turn it.
     camera.lookAt(lookAtPointRef.current);
 
     const cameraArrived =
@@ -179,6 +179,7 @@ export function ModelScene({
           experiences={experiences}
           projects={projects}
           focusClickObject={focusClickObject}
+          phase={phase}
         />
       </Suspense>
 
